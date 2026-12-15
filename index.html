@@ -5,13 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Rifa Solidária — Kit Egeo Dolce ou Kit Clash</title>
     <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.tailwindcss.com/3.4.16"></script>
     <!-- Google Fonts: Inter & Fraunces (para títulos elegantes) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,900&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
     <script>
         tailwind.config = {
             theme: {
@@ -339,6 +339,15 @@
             </div>
         </section>
 
+        <!-- AVISO DE PRIVACIDADE (LGPD) -->
+        <section id="aviso-privacidade" class="mt-6 bg-white border border-slate-200 rounded-2xl p-4 text-[11px] text-slate-600 leading-relaxed space-y-1.5">
+            <h2 class="font-bold text-slate-800 text-xs">Aviso de privacidade (LGPD)</h2>
+            <p><strong>Quem cuida dos dados:</strong> Carlos Roberto Inacio de Melo (Studio Alvathom) — carlos.melo.alvathom@gmail.com — WhatsApp (11) 92901-2325.</p>
+            <p><strong>O que guardamos e para quê:</strong> nome, WhatsApp e kit preferido, só para reservar seus números, confirmar o Pix, avisar o resultado e entregar o prêmio. Na cartela pública aparece apenas o primeiro nome; o telefone só o organizador vê.</p>
+            <p><strong>Por quanto tempo:</strong> até 90 dias depois do sorteio de 20/12/2026; depois os dados são apagados.</p>
+            <p><strong>Seus direitos:</strong> pedir para ver, corrigir ou apagar seus dados a qualquer momento pelo e-mail ou WhatsApp acima.</p>
+        </section>
+
     </main>
 
     <!-- FLOATING MULTI-SELECT BAR (Appears when numbers are selected in multi-select mode) -->
@@ -365,7 +374,7 @@
         </div>
     </div>
 
-    <!-- MODAL 0: ADMIN PIN LOGIN -->
+    <!-- MODAL 0: ACESSO DO ORGANIZADOR (Google) -->
     <div id="admin-pin-modal" class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs hidden items-center justify-center p-4">
         <div class="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -378,14 +387,12 @@
                 </button>
             </div>
             <p class="text-xs text-slate-600">
-                Digite o PIN de administrador para confirmar pagamentos, editar nomes ou realizar o sorteio.
+                Só o organizador da rifa entra aqui, com a conta Google dele. Assim ninguém consegue confirmar pagamentos, mudar nomes ou sortear no lugar dele.
             </p>
-            <form onsubmit="verifyAdminPin(event)" class="space-y-3">
-                <input type="password" id="admin-pin-input" inputmode="numeric" maxlength="6" placeholder="PIN (Padrão: 2026)" class="w-full border border-slate-300 focus:border-magenta-500 rounded-xl px-3.5 py-2.5 text-center font-mono text-lg tracking-widest outline-none">
-                <button type="submit" class="w-full bg-magenta-600 hover:bg-magenta-700 text-white font-bold text-sm py-3 rounded-xl shadow">
-                    Desbloquear Painel
-                </button>
-            </form>
+            <button type="button" onclick="entrarComGoogle()" class="w-full bg-magenta-600 hover:bg-magenta-700 text-white font-bold text-sm py-3 rounded-xl shadow flex items-center justify-center gap-2">
+                <i data-lucide="shield-check" class="w-4 h-4"></i>
+                <span>Entrar com Google</span>
+            </button>
         </div>
     </div>
 
@@ -418,6 +425,10 @@
                         <option value="">Decidir depois</option>
                     </select>
                 </div>
+                <label class="flex items-start gap-2 text-[11px] text-slate-600 leading-snug">
+                    <input type="checkbox" id="public-buyer-privacy" required class="mt-0.5">
+                    <span>Li o <a href="#aviso-privacidade" onclick="closeBuyerReserveModal()" class="underline font-semibold">aviso de privacidade</a>: meu nome e WhatsApp servem só para esta rifa. Só o primeiro nome aparece na cartela.</span>
+                </label>
                 <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
                     Ao confirmar, seus números ficam marcados como <strong>Reservados</strong> na hora e você será direcionado para enviar o comprovante Pix no WhatsApp.
                 </div>
@@ -598,11 +609,12 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, getDocs, collection, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // --- CONFIGURATION & STATE ---
-        const CUSTOM_FIREBASE_CONFIG = {
+        // --- CONFIGURAÇÃO ---
+        // A apiKey do Firebase é pública por natureza; quem protege os dados são as regras do Firestore.
+        const FIREBASE_CONFIG = {
             apiKey: "AIzaSyCMrz2LOxsycoZjsZflRMRduAhYcEeC_aU",
             authDomain: "rifa-solidaria-2c8ad.firebaseapp.com",
             projectId: "rifa-solidaria-2c8ad",
@@ -611,28 +623,26 @@
             appId: "1:404251285694:web:8387b2c846348ac9ece6ef",
             measurementId: "G-X93KG5ZWSF"
         };
-        const ADMIN_PIN = '2026'; // Altere aqui o PIN de administrador se desejar
+        // Único e-mail com acesso de organizador (precisa bater com as regras do Firestore).
+        const ADMIN_EMAIL = 'carlos.melo.alvathom@gmail.com';
+        // Cartela antiga (formato inseguro) — usada só para migrar uma vez.
+        const OLD_DOC_PATH = ['artifacts', 'rifa-solidaria-alvathom', 'public', 'data', 'rifa_estado', 'cartela_principal'];
+        const PUB = 'rifa_numeros';   // público: número, situação, primeiro nome, kit
+        const PRIV = 'rifa_privado';  // só organizador: nome completo, WhatsApp, observação
 
         const PIX_KEY = 'Carlos.melo.alvathom@gmail.com';
         const WHATSAPP_NUMBER = '5511929012325';
         const TICKET_PRICE = 20;
 
-        // Data structure: array of 100 objects (00 to 99)
-        let raffleData = Array.from({ length: 100 }, (_, i) => ({
-            number: String(i).padStart(2, '0'),
-            status: 'available',
-            name: '',
-            phone: '',
-            kit: '',
-            note: '',
-            updatedAt: null
-        }));
+        const emptyItem = (i) => ({ number: String(i).padStart(2, '0'), status: 'available', name: '', phone: '', kit: '', note: '', updatedAt: null });
+        let raffleData = Array.from({ length: 100 }, (_, i) => emptyItem(i));
+        let pubMap = {};   // número -> dados públicos
+        let privMap = {};  // número -> dados privados (só organizador)
 
         let db = null;
         let auth = null;
         let currentUser = null;
-        let raffleDocRef = null;
-        let isCloudConnected = false;
+        let unsubPriv = null;
 
         let isAdmin = false;
         let currentFilter = 'all';
@@ -643,7 +653,14 @@
         let selectedNumbers = new Set();
         let resetConfirmStep = false;
 
-        // --- INITIALIZATION & CLOUD SYNC ---
+        // --- SEGURANÇA: escapar texto digitado antes de colocar na página ---
+        function esc(s) {
+            return String(s ?? '').replace(/[&<>"'`]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[c]));
+        }
+        const firstNameOf = (n) => String(n || '').trim().split(/\s+/)[0].slice(0, 30);
+        const clip = (s, n) => String(s || '').trim().slice(0, n);
+
+        // --- INÍCIO ---
         document.addEventListener('DOMContentLoaded', async () => {
             renderGrid();
             updateStats();
@@ -651,92 +668,151 @@
             await initCloudSync();
         });
 
+        function rebuildData() {
+            raffleData = Array.from({ length: 100 }, (_, i) => {
+                const num = String(i).padStart(2, '0');
+                const p = pubMap[num];
+                if (!p) return emptyItem(i);
+                const v = privMap[num] || {};
+                return {
+                    number: num,
+                    status: p.status === 'paid' ? 'paid' : 'reserved',
+                    name: isAdmin && v.name ? v.name : (p.firstName || ''),
+                    phone: isAdmin ? (v.phone || '') : '',
+                    kit: p.kit || '',
+                    note: isAdmin ? (v.note || '') : '',
+                    updatedAt: null
+                };
+            });
+            renderGrid();
+            updateStats();
+            if (multiSelectMode) updateMultiSelectBar();
+        }
+
         async function initCloudSync() {
             const syncDot = document.getElementById('sync-dot');
             try {
-                let firebaseConfig = CUSTOM_FIREBASE_CONFIG;
-                if (!firebaseConfig && typeof __firebase_config !== 'undefined') {
-                    firebaseConfig = JSON.parse(__firebase_config);
-                }
-
-                if (!firebaseConfig) {
-                    syncDot.className = 'w-2 h-2 rounded-full bg-slate-400';
-                    showToast('Modo offline ativo. Configure o Firebase para sincronizar.', 'info');
-                    return;
-                }
-
-                const appId = typeof __app_id !== 'undefined' ? __app_id : 'rifa-solidaria-alvathom';
-                const app = initializeApp(firebaseConfig);
+                const app = initializeApp(FIREBASE_CONFIG);
                 auth = getAuth(app);
                 db = getFirestore(app);
 
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
-                    currentUser = cred.user;
-                } else {
-                    const cred = await signInAnonymously(auth);
-                    currentUser = cred.user;
+                onAuthStateChanged(auth, async (user) => {
+                    currentUser = user;
+                    const wasAdmin = isAdmin;
+                    isAdmin = !!(user && !user.isAnonymous && user.email === ADMIN_EMAIL && user.emailVerified);
+                    if (isAdmin && !wasAdmin) {
+                        startPrivateSync();
+                        await migrateOldCard();
+                    }
+                    if (!isAdmin && unsubPriv) { unsubPriv(); unsubPriv = null; privMap = {}; }
+                    applyRoleUI();
+                    rebuildData();
+                });
+
+                if (!auth.currentUser) {
+                    await signInAnonymously(auth);
                 }
 
-                raffleDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rifa_estado', 'cartela_principal');
-
-                // Real-time listener
-                onSnapshot(raffleDocRef, (snapshot) => {
-                    isCloudConnected = true;
+                onSnapshot(collection(db, PUB), (snap) => {
                     syncDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-
-                    if (snapshot.exists()) {
-                        const data = snapshot.data();
-                        if (data && Array.isArray(data.numeros) && data.numeros.length === 100) {
-                            raffleData = data.numeros;
-                            renderGrid();
-                            updateStats();
-                        }
-                    } else {
-                        saveDataToCloud();
-                    }
+                    pubMap = {};
+                    snap.forEach(d => { if (/^\d{2}$/.test(d.id)) pubMap[d.id] = d.data(); });
+                    rebuildData();
                 }, (error) => {
                     console.error('Erro na sincronização:', error);
                     syncDot.className = 'w-2 h-2 rounded-full bg-red-500';
                     showToast('Falha ao conectar com o banco de dados em tempo real.', 'error');
                 });
-
             } catch (err) {
                 console.error('Erro ao iniciar nuvem:', err);
                 syncDot.className = 'w-2 h-2 rounded-full bg-red-500';
             }
         }
 
-        async function saveDataToCloud() {
-            updateStats();
-            if (!currentUser || !raffleDocRef) return;
+        function startPrivateSync() {
+            if (unsubPriv) return;
+            unsubPriv = onSnapshot(collection(db, PRIV), (snap) => {
+                privMap = {};
+                snap.forEach(d => { privMap[d.id] = d.data(); });
+                rebuildData();
+            }, (err) => console.error('Erro nos dados privados:', err));
+        }
+
+        // Migra a cartela antiga (um documento só, com telefones) para o formato seguro — uma única vez.
+        async function migrateOldCard() {
             try {
-                await setDoc(raffleDocRef, {
-                    numeros: raffleData,
-                    updatedAt: new Date().toISOString()
-                });
+                const flag = await getDoc(doc(db, 'rifa_config', 'migracao'));
+                if (flag.exists() && flag.data().feito) return;
+                const oldSnap = await getDoc(doc(db, ...OLD_DOC_PATH));
+                const existing = await getDocs(collection(db, PUB));
+                const batch = writeBatch(db);
+                let count = 0;
+                if (oldSnap.exists() && existing.empty) {
+                    const nums = oldSnap.data().numeros || [];
+                    nums.forEach(it => {
+                        if (!it || !/^\d{2}$/.test(it.number) || it.status === 'available') return;
+                        batch.set(doc(db, PUB, it.number), {
+                            number: it.number,
+                            status: it.status === 'paid' ? 'paid' : 'reserved',
+                            firstName: firstNameOf(it.name),
+                            kit: clip(it.kit, 40),
+                            updatedAt: serverTimestamp()
+                        });
+                        batch.set(doc(db, PRIV, it.number), {
+                            name: clip(it.name, 80), phone: clip(it.phone, 25), note: clip(it.note, 60), createdAt: serverTimestamp()
+                        });
+                        count++;
+                    });
+                }
+                batch.set(doc(db, 'rifa_config', 'migracao'), { feito: true, numeros: count, em: serverTimestamp() });
+                await batch.commit();
+                if (count > 0) showToast(`Cartela antiga migrada para o formato seguro (${count} números).`);
             } catch (e) {
-                console.error('Erro ao salvar na nuvem:', e);
-                showToast('Erro ao salvar alterações na nuvem.', 'error');
+                console.error('Erro na migração:', e);
+                showToast('Não consegui migrar a cartela antiga. Avise o suporte.', 'error');
             }
         }
 
-        // --- TOAST FEEDBACK ---
+        // Grava uma lista de números (organizador). status 'available' apaga o número.
+        async function adminWrite(indices, fields) {
+            if (!isAdmin) { showToast('Entre como organizador primeiro.', 'error'); return false; }
+            const batch = writeBatch(db);
+            indices.forEach(idx => {
+                const num = String(idx).padStart(2, '0');
+                if (fields.status === 'available') {
+                    batch.delete(doc(db, PUB, num));
+                    batch.delete(doc(db, PRIV, num));
+                } else {
+                    batch.set(doc(db, PUB, num), {
+                        number: num, status: fields.status, firstName: firstNameOf(fields.name),
+                        kit: clip(fields.kit, 40), updatedAt: serverTimestamp()
+                    });
+                    batch.set(doc(db, PRIV, num), {
+                        name: clip(fields.name, 80), phone: clip(fields.phone, 25), note: clip(fields.note, 60), createdAt: serverTimestamp()
+                    });
+                }
+            });
+            try { await batch.commit(); return true; }
+            catch (e) { console.error(e); showToast('Erro ao salvar na nuvem.', 'error'); return false; }
+        }
+
+        // --- AVISOS ---
         function showToast(message, type = 'success') {
             const container = document.getElementById('toast-container');
             const toast = document.createElement('div');
             const bgClass = type === 'error' ? 'bg-red-600' : (type === 'info' ? 'bg-slate-900' : 'bg-emerald-600');
             toast.className = `${bgClass} text-white text-xs sm:text-sm font-bold px-4 py-3 rounded-xl shadow-lg flex items-center justify-between gap-2 transition-all duration-300 transform translate-y-0 opacity-100 pointer-events-auto`;
-            toast.innerHTML = `<span>${message}</span>`;
+            const span = document.createElement('span');
+            span.textContent = message;
+            toast.appendChild(span);
             container.appendChild(toast);
-
             setTimeout(() => {
                 toast.classList.add('opacity-0', '-translate-y-2');
                 setTimeout(() => toast.remove(), 300);
             }, 3000);
         }
 
-        // --- COPY PIX KEY ---
+        // --- COPIAR PIX ---
         function copyPixKey() {
             copyTextToClipboard(PIX_KEY, () => {
                 const badge = document.getElementById('pix-copy-badge');
@@ -769,7 +845,7 @@
             document.body.removeChild(textArea);
         }
 
-        // --- STATS & PROGRESS ---
+        // --- NÚMEROS E PROGRESSO ---
         function updateStats() {
             const available = raffleData.filter(item => item.status === 'available').length;
             const reserved = raffleData.filter(item => item.status === 'reserved').length;
@@ -787,7 +863,7 @@
             document.getElementById('bar-reserved').style.width = `${reserved}%`;
         }
 
-        // --- FILTERS & SEARCH ---
+        // --- FILTROS E BUSCA ---
         function setFilter(filter) {
             currentFilter = filter;
             document.querySelectorAll('.filter-btn').forEach(btn => {
@@ -806,25 +882,20 @@
             renderGrid();
         }
 
-        // --- RENDER 100 NUMBERS GRID ---
+        // --- GRADE DOS 100 NÚMEROS ---
         function renderGrid() {
             const grid = document.getElementById('numbers-grid');
             const emptyState = document.getElementById('empty-state');
             const query = document.getElementById('search-input').value.trim().toLowerCase();
             const clearBtn = document.getElementById('clear-search');
 
-            if (query.length > 0) {
-                clearBtn.classList.remove('hidden');
-            } else {
-                clearBtn.classList.add('hidden');
-            }
+            if (query.length > 0) clearBtn.classList.remove('hidden'); else clearBtn.classList.add('hidden');
 
             grid.innerHTML = '';
             let visibleCount = 0;
 
             raffleData.forEach((item, index) => {
                 if (currentFilter !== 'all' && item.status !== currentFilter) return;
-
                 if (query) {
                     const matchNum = item.number.includes(query);
                     const matchName = item.name.toLowerCase().includes(query);
@@ -853,38 +924,30 @@
                 btn.onclick = () => handleNumberClick(index);
                 btn.className = `relative rounded-xl py-2.5 px-1 flex flex-col items-center justify-center transition active:scale-95 select-none ${btnClasses}`;
 
-                const firstName = item.name ? item.name.split(' ')[0] : '';
-
+                const firstName = firstNameOf(item.name);
                 btn.innerHTML = `
-                    <span class="font-display font-black text-base sm:text-lg leading-none">${item.number}</span>
+                    <span class="font-display font-black text-base sm:text-lg leading-none">${esc(item.number)}</span>
                     ${firstName
-                        ? `<span class="text-[9px] font-semibold truncate max-w-full px-1 mt-1 opacity-90">${firstName}</span>`
+                        ? `<span class="text-[9px] font-semibold truncate max-w-full px-1 mt-1 opacity-90">${esc(firstName)}</span>`
                         : `<span class="text-[9px] font-medium opacity-60 mt-1">${item.status === 'available' ? 'Livre' : statusIcon}</span>`
                     }
                 `;
-
                 grid.appendChild(btn);
             });
 
-            if (visibleCount === 0) {
-                emptyState.classList.remove('hidden');
-            } else {
-                emptyState.classList.add('hidden');
-            }
+            if (visibleCount === 0) emptyState.classList.remove('hidden'); else emptyState.classList.add('hidden');
         }
 
-        // --- ADMIN MODE TOGGLE ---
-        window.toggleAdminMode = function() {
+        // --- ACESSO DO ORGANIZADOR (login com Google) ---
+        window.toggleAdminMode = async function() {
             if (isAdmin) {
-                isAdmin = false;
-                applyRoleUI();
-                showToast('Modo Administrador bloqueado.', 'info');
+                await signOut(auth);
+                await signInAnonymously(auth);
+                showToast('Você saiu do modo organizador.', 'info');
             } else {
-                document.getElementById('admin-pin-input').value = '';
                 const modal = document.getElementById('admin-pin-modal');
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
-                setTimeout(() => document.getElementById('admin-pin-input').focus(), 100);
             }
         };
 
@@ -894,16 +957,22 @@
             modal.classList.remove('flex');
         };
 
-        window.verifyAdminPin = function(e) {
-            e.preventDefault();
-            const val = document.getElementById('admin-pin-input').value.trim();
-            if (val === ADMIN_PIN) {
-                isAdmin = true;
+        window.entrarComGoogle = async function() {
+            try {
+                const provider = new GoogleAuthProvider();
+                provider.setCustomParameters({ prompt: 'select_account' });
+                const cred = await signInWithPopup(auth, provider);
                 closeAdminPinModal();
-                applyRoleUI();
-                showToast('Modo Administrador ativado! Você pode editar qualquer número.');
-            } else {
-                showToast('PIN incorreto!', 'error');
+                if (cred.user.email === ADMIN_EMAIL && cred.user.emailVerified) {
+                    showToast('Modo organizador ativado!');
+                } else {
+                    showToast('Esta conta não é do organizador.', 'error');
+                    await signOut(auth);
+                    await signInAnonymously(auth);
+                }
+            } catch (e) {
+                console.error(e);
+                showToast('Não foi possível entrar com o Google.', 'error');
             }
         };
 
@@ -925,7 +994,7 @@
                 moneyCard.classList.remove('hidden');
                 adminTools.classList.remove('hidden');
                 adminTools.classList.add('grid');
-                helperText.textContent = 'Modo Admin: toque em qualquer número para editar';
+                helperText.textContent = 'Modo Organizador: toque em qualquer número para editar';
                 bulkAdminBtn.classList.remove('hidden');
                 bulkAdminBtn.classList.add('flex');
                 multiGrid.classList.replace('grid-cols-1', 'grid-cols-2');
@@ -946,22 +1015,18 @@
             renderGrid();
         }
 
-        // --- INTERACTION: CLICK ON NUMBER ---
+        // --- CLIQUE NUM NÚMERO ---
         window.handleNumberClick = function(index) {
             const item = raffleData[index];
 
             if (!isAdmin && item.status !== 'available') {
                 const statusLabel = item.status === 'paid' ? 'já foi pago' : 'já está reservado';
-                showToast(`O número ${item.number} ${statusLabel} por ${item.name.split(' ')[0]}. Escolha um número livre!`, 'info');
+                showToast(`O número ${item.number} ${statusLabel} por ${firstNameOf(item.name)}. Escolha um número livre!`, 'info');
                 return;
             }
 
             if (multiSelectMode) {
-                if (selectedNumbers.has(index)) {
-                    selectedNumbers.delete(index);
-                } else {
-                    selectedNumbers.add(index);
-                }
+                if (selectedNumbers.has(index)) selectedNumbers.delete(index); else selectedNumbers.add(index);
                 updateMultiSelectBar();
                 renderGrid();
                 return;
@@ -989,16 +1054,12 @@
             document.getElementById('buyer-note').value = item.note || '';
 
             const waActions = document.getElementById('buyer-whatsapp-actions');
-            if (item.name && item.status !== 'available') {
-                waActions.classList.remove('hidden');
-            } else {
-                waActions.classList.add('hidden');
-            }
+            if (item.name && item.status !== 'available') waActions.classList.remove('hidden'); else waActions.classList.add('hidden');
 
             openEditModal();
         };
 
-        // --- PUBLIC BUYER SELF-RESERVATION ---
+        // --- RESERVA FEITA PELO COMPRADOR ---
         window.openBuyerReservationModal = function() {
             if (selectedNumbers.size === 0) return;
             const sorted = Array.from(selectedNumbers).sort((a, b) => a - b).map(i => raffleData[i].number);
@@ -1021,39 +1082,38 @@
 
         window.confirmBuyerSelfReservation = async function(e) {
             e.preventDefault();
-            const name = document.getElementById('public-buyer-name').value.trim();
-            const phone = document.getElementById('public-buyer-phone').value.trim();
-            const kit = document.getElementById('public-buyer-kit').value;
+            const name = clip(document.getElementById('public-buyer-name').value, 80);
+            const phone = clip(document.getElementById('public-buyer-phone').value, 25);
+            const kit = clip(document.getElementById('public-buyer-kit').value, 40);
+            const aceite = document.getElementById('public-buyer-privacy');
 
-            if (!name || !phone) {
-                showToast('Preencha seu nome e WhatsApp para reservar.', 'error');
-                return;
-            }
+            if (!name || !phone) { showToast('Preencha seu nome e WhatsApp para reservar.', 'error'); return; }
+            if (aceite && !aceite.checked) { showToast('Marque que leu o aviso de privacidade.', 'error'); return; }
+            if (!currentUser) { showToast('Conectando… tente de novo em alguns segundos.', 'error'); return; }
 
             const indices = Array.from(selectedNumbers).sort((a, b) => a - b);
-            const unavailable = indices.filter(idx => raffleData[idx].status !== 'available');
-            if (unavailable.length > 0) {
+            if (indices.some(idx => raffleData[idx].status !== 'available')) {
                 showToast('Ops! Um dos números selecionados acabou de ser reservado por outra pessoa.', 'error');
                 closeBuyerReserveModal();
                 return;
             }
 
-            const now = new Date().toISOString();
+            const batch = writeBatch(db);
             indices.forEach(idx => {
-                raffleData[idx] = {
-                    ...raffleData[idx],
-                    status: 'reserved',
-                    name,
-                    phone,
-                    kit,
-                    note: 'Reservado pelo site',
-                    updatedAt: now
-                };
+                const num = String(idx).padStart(2, '0');
+                batch.set(doc(db, PUB, num), { number: num, status: 'reserved', firstName: firstNameOf(name), kit, updatedAt: serverTimestamp() });
+                batch.set(doc(db, PRIV, num), { name, phone, note: 'Reservado pelo site', createdAt: serverTimestamp() });
             });
+            try {
+                await batch.commit();
+            } catch (err) {
+                console.error(err);
+                showToast('Não deu para reservar: algum número já foi pego. Escolha outro.', 'error');
+                closeBuyerReserveModal();
+                return;
+            }
 
-            await saveDataToCloud();
-
-            const numsText = indices.map(i => raffleData[i].number).join(', ');
+            const numsText = indices.map(i => String(i).padStart(2, '0')).join(', ');
             const total = indices.length * TICKET_PRICE;
 
             selectedNumbers.clear();
@@ -1069,9 +1129,7 @@
                         `💰 *Valor total:* R$ ${total},00\n` +
                         `🔑 *Chave Pix:* ${PIX_KEY}\n\n` +
                         `Vou fazer o Pix e enviar o comprovante aqui!`;
-
-            const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
-            window.open(url, '_blank');
+            window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`, '_blank');
         };
 
         function openEditModal() {
@@ -1102,74 +1160,31 @@
                 return;
             }
 
-            const now = new Date().toISOString();
+            let indices = [];
+            if (isBulkEditing) indices = Array.from(selectedNumbers);
+            else if (editingIndex !== null) indices = [editingIndex];
+            if (!indices.length) return;
 
-            if (isBulkEditing) {
-                selectedNumbers.forEach(idx => {
-                    raffleData[idx] = {
-                        ...raffleData[idx],
-                        status,
-                        name: status === 'available' ? '' : name,
-                        phone: status === 'available' ? '' : phone,
-                        kit: status === 'available' ? '' : kit,
-                        note: status === 'available' ? '' : note,
-                        updatedAt: now
-                    };
-                });
-                showToast(`${selectedNumbers.size} números atualizados com sucesso!`);
-                selectedNumbers.clear();
-                toggleMultiSelectMode(false);
-            } else if (editingIndex !== null) {
-                raffleData[editingIndex] = {
-                    ...raffleData[editingIndex],
-                    status,
-                    name: status === 'available' ? '' : name,
-                    phone: status === 'available' ? '' : phone,
-                    kit: status === 'available' ? '' : kit,
-                    note: status === 'available' ? '' : note,
-                    updatedAt: now
-                };
-                showToast(`Número ${raffleData[editingIndex].number} salvo!`);
-            }
-
-            await saveDataToCloud();
-            renderGrid();
+            const ok = await adminWrite(indices, { status, name, phone, kit, note });
+            if (!ok) return;
+            showToast(indices.length > 1 ? `${indices.length} números atualizados com sucesso!` : `Número ${String(indices[0]).padStart(2, '0')} salvo!`);
+            if (isBulkEditing) { selectedNumbers.clear(); toggleMultiSelectMode(false); }
             closeEditModal();
         };
 
         window.clearCurrentNumber = async function() {
-            if (isBulkEditing) {
-                selectedNumbers.forEach(idx => {
-                    raffleData[idx] = {
-                        number: raffleData[idx].number,
-                        status: 'available',
-                        name: '',
-                        phone: '',
-                        kit: '',
-                        note: '',
-                        updatedAt: null
-                    };
-                });
-                selectedNumbers.clear();
-                toggleMultiSelectMode(false);
-            } else if (editingIndex !== null) {
-                raffleData[editingIndex] = {
-                    number: raffleData[editingIndex].number,
-                    status: 'available',
-                    name: '',
-                    phone: '',
-                    kit: '',
-                    note: '',
-                    updatedAt: null
-                };
-            }
-            await saveDataToCloud();
-            renderGrid();
+            let indices = [];
+            if (isBulkEditing) indices = Array.from(selectedNumbers);
+            else if (editingIndex !== null) indices = [editingIndex];
+            if (!indices.length) return;
+            const ok = await adminWrite(indices, { status: 'available' });
+            if (!ok) return;
+            if (isBulkEditing) { selectedNumbers.clear(); toggleMultiSelectMode(false); }
             closeEditModal();
             showToast('Número liberado novamente!', 'info');
         };
 
-        // --- MULTI-SELECT MODE ---
+        // --- SELECIONAR VÁRIOS ---
         function toggleMultiSelectMode(forceState = null) {
             multiSelectMode = forceState !== null ? forceState : !multiSelectMode;
             const btn = document.getElementById('btn-multiselect-toggle');
@@ -1186,7 +1201,6 @@
                 label.textContent = 'Selecionar vários';
                 selectedNumbers.clear();
             }
-
             updateMultiSelectBar();
             renderGrid();
         }
@@ -1219,7 +1233,6 @@
             document.getElementById('buyer-kit').value = '';
             document.getElementById('buyer-note').value = '';
             document.getElementById('buyer-whatsapp-actions').classList.add('hidden');
-
             openEditModal();
         }
 
@@ -1239,18 +1252,15 @@
                 : `Olá *${item.name}*! ⏳ Seus números na *Rifa Solidária* estão reservados!\n\n🎟️ *Números:* ${numsText}\n💰 *Total:* R$ ${total},00\n🔑 *Chave Pix:* ${PIX_KEY}\n\nAssim que fizer o Pix, me envie o comprovante para confirmar!`;
 
             let targetPhone = item.phone ? item.phone.replace(/\D/g, '') : '';
-            if (targetPhone && targetPhone.length <= 11) {
-                targetPhone = '55' + targetPhone;
-            }
+            if (targetPhone && targetPhone.length <= 11) targetPhone = '55' + targetPhone;
 
             const url = targetPhone
                 ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`
                 : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-
             window.open(url, '_blank');
         }
 
-        // --- GENERATE FORMATTED WHATSAPP LIST ---
+        // --- LISTA PARA O WHATSAPP (só primeiro nome, sem telefone) ---
         function copyWhatsAppList() {
             const availableCount = raffleData.filter(i => i.status === 'available').length;
 
@@ -1261,23 +1271,17 @@
             text += `📊 *Restam ${availableCount} números disponíveis!*\n\n`;
 
             raffleData.forEach(item => {
-                if (item.status === 'available') {
-                    text += `${item.number} - 🟢 Livre\n`;
-                } else if (item.status === 'reserved') {
-                    text += `${item.number} - ⏳ ${item.name} (Reservado)\n`;
-                } else if (item.status === 'paid') {
-                    text += `${item.number} - ✅ ${item.name}\n`;
-                }
+                const fn = firstNameOf(item.name);
+                if (item.status === 'available') text += `${item.number} - 🟢 Livre\n`;
+                else if (item.status === 'reserved') text += `${item.number} - ⏳ ${fn} (Reservado)\n`;
+                else if (item.status === 'paid') text += `${item.number} - ✅ ${fn}\n`;
             });
 
             text += `\n📲 *Escolha seu número e chame no WhatsApp:* (11) 92901-2325`;
-
-            copyTextToClipboard(text, () => {
-                showToast('Lista completa copiada! Cole nos grupos ou Status.');
-            });
+            copyTextToClipboard(text, () => showToast('Lista completa copiada! Cole nos grupos ou Status.'));
         }
 
-        // --- DRAW / SORTEIO MODAL ---
+        // --- SORTEIO ---
         function openDrawModal() {
             document.getElementById('winner-result').classList.add('hidden');
             document.getElementById('federal-input').value = '';
@@ -1298,18 +1302,29 @@
                 showToast('Digite um número válido entre 00 e 99.', 'error');
                 return;
             }
-            const idx = parseInt(raw, 10);
-            displayWinner(raffleData[idx]);
+            displayWinner(raffleData[parseInt(raw, 10)]);
         };
 
+        // Número aleatório seguro (crypto.getRandomValues) e sem viés.
+        function secureRandomInt(max) {
+            const limit = Math.floor(0x100000000 / max) * max;
+            const buf = new Uint32Array(1);
+            do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+            return buf[0] % max;
+        }
+
         window.runRandomDraw = function() {
+            if (!isAdmin) { showToast('Só o organizador pode sortear.', 'error'); return; }
             const paidItems = raffleData.filter(item => item.status === 'paid');
             if (paidItems.length === 0) {
                 showToast('Ainda não há nenhum número marcado como Pago!', 'error');
                 return;
             }
-            const randomIndex = Math.floor(Math.random() * paidItems.length);
-            displayWinner(paidItems[randomIndex]);
+            const winner = paidItems[secureRandomInt(paidItems.length)];
+            displayWinner(winner);
+            const stamp = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+            const det = document.getElementById('winner-details');
+            det.textContent = `${det.textContent} • Sorteado em ${stamp} entre ${paidItems.length} números pagos`;
         };
 
         function displayWinner(item) {
@@ -1321,14 +1336,14 @@
                 document.getElementById('winner-name').textContent = 'Número não vendido (Livre)';
                 document.getElementById('winner-details').textContent = 'Ninguém comprou este número ainda.';
             } else {
-                document.getElementById('winner-name').textContent = item.name;
+                document.getElementById('winner-name').textContent = isAdmin ? item.name : firstNameOf(item.name);
                 const statusLabel = item.status === 'paid' ? '✅ PAGO' : '⏳ RESERVADO';
                 const kitLabel = item.kit ? ` • ${item.kit}` : '';
                 document.getElementById('winner-details').textContent = `${statusLabel}${kitLabel}`;
             }
         }
 
-        // --- BACKUP & RESTORE ---
+        // --- BACKUP ---
         function openBackupModal() {
             resetConfirmStep = false;
             document.getElementById('btn-reset-all').textContent = 'Zerar toda a rifa (apagar todos os nomes)';
@@ -1344,18 +1359,18 @@
         }
 
         function exportBackup() {
+            if (!isAdmin) { showToast('Entre como organizador primeiro.', 'error'); return; }
             const dataStr = JSON.stringify(raffleData, null, 2);
             const blob = new Blob([dataStr], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            const dateStr = new Date().toISOString().slice(0, 10);
             a.href = url;
-            a.download = `backup_rifa_alvathom_${dateStr}.json`;
+            a.download = `backup_rifa_alvathom_${new Date().toISOString().slice(0, 10)}.json`;
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
-            showToast('Arquivo de backup baixado!');
+            showToast('Arquivo de backup baixado! Guarde em lugar seguro (tem telefones).');
         }
 
         window.importBackup = function(event) {
@@ -1365,17 +1380,28 @@
             reader.onload = async function(e) {
                 try {
                     const parsed = JSON.parse(e.target.result);
-                    if (Array.isArray(parsed) && parsed.length === 100 && parsed[0].number === '00') {
-                        raffleData = parsed;
-                        await saveDataToCloud();
-                        renderGrid();
-                        closeBackupModal();
-                        showToast('Backup restaurado com sucesso na nuvem!');
-                    } else {
+                    if (!(Array.isArray(parsed) && parsed.length === 100 && parsed[0].number === '00')) {
                         showToast('Arquivo inválido. Selecione um backup da rifa.', 'error');
+                        return;
                     }
+                    if (!isAdmin) { showToast('Entre como organizador primeiro.', 'error'); return; }
+                    const batch = writeBatch(db);
+                    parsed.forEach((it, i) => {
+                        const num = String(i).padStart(2, '0');
+                        if (!it || it.status === 'available' || !['reserved', 'paid'].includes(it.status)) {
+                            batch.delete(doc(db, PUB, num));
+                            batch.delete(doc(db, PRIV, num));
+                        } else {
+                            batch.set(doc(db, PUB, num), { number: num, status: it.status, firstName: firstNameOf(it.name), kit: clip(it.kit, 40), updatedAt: serverTimestamp() });
+                            batch.set(doc(db, PRIV, num), { name: clip(it.name, 80), phone: clip(it.phone, 25), note: clip(it.note, 60), createdAt: serverTimestamp() });
+                        }
+                    });
+                    await batch.commit();
+                    closeBackupModal();
+                    showToast('Backup restaurado com sucesso na nuvem!');
                 } catch (err) {
-                    showToast('Erro ao ler o arquivo JSON.', 'error');
+                    console.error(err);
+                    showToast('Erro ao ler ou gravar o backup.', 'error');
                 }
             };
             reader.readAsText(file);
@@ -1391,22 +1417,13 @@
                 btn.classList.remove('text-red-600');
                 return;
             }
-            raffleData = Array.from({ length: 100 }, (_, i) => ({
-                number: String(i).padStart(2, '0'),
-                status: 'available',
-                name: '',
-                phone: '',
-                kit: '',
-                note: '',
-                updatedAt: null
-            }));
-            await saveDataToCloud();
-            renderGrid();
+            const ok = await adminWrite(Array.from({ length: 100 }, (_, i) => i), { status: 'available' });
+            if (!ok) return;
             closeBackupModal();
             showToast('Toda a rifa foi zerada na nuvem!', 'info');
         };
 
-        // Expose functions to global window scope
+        // Funções usadas pelos botões da página
         window.copyPixKey = copyPixKey;
         window.setFilter = setFilter;
         window.clearSearch = clearSearch;
