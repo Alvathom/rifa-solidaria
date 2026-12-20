@@ -579,6 +579,12 @@
                 <p><strong>Sorteio já realizado.</strong> O resultado está salvo e aparece para todos no site. Para evitar dúvidas, o botão não sorteia de novo.</p>
                 <button id="btn-clear-result" onclick="clearResult()" class="text-xs font-bold text-red-600 underline">Apagar resultado (só use se foi um teste)</button>
             </div>
+            <div id="notify-box" class="hidden bg-emerald-50 border border-emerald-300 rounded-2xl p-3 space-y-2">
+                <p class="text-sm font-bold text-slate-900">Avisar todos os participantes</p>
+                <button onclick="copyResultAnnouncement()" class="w-full bg-emerald-600 text-white font-bold text-sm py-2.5 rounded-xl">Copiar aviso para grupo e Status</button>
+                <p class="text-xs text-slate-600">Ou toque em cada nome: abre o WhatsApp da pessoa com a mensagem pronta, é só apertar enviar.</p>
+                <div id="notify-list" class="space-y-1.5 max-h-72 overflow-y-auto"></div>
+            </div>
         </div>
     </div>
 
@@ -703,6 +709,7 @@
             renderGrid();
             updateStats();
             if (multiSelectMode) updateMultiSelectBar();
+            if (resultData) renderNotifyList();
         }
 
         async function initCloudSync() {
@@ -1406,6 +1413,65 @@
             document.getElementById('pr-details').textContent = partes.join(' • ');
             box.classList.remove('hidden');
             locked.classList.toggle('hidden', !isAdmin);
+            renderNotifyList();
+        }
+
+        // --- AVISAR PARTICIPANTES DEPOIS DO SORTEIO ---
+        const SITE_URL = 'https://studioalvathommusic.com.br/rifa-solidaria/';
+        let notified = new Set();
+        try { notified = new Set(JSON.parse(localStorage.getItem('rifa-avisados') || '[]')); } catch (e) {}
+
+        function buyersList() {
+            const map = new Map();
+            raffleData.filter(i => i.status !== 'available' && i.name).forEach(i => {
+                const tel = String(i.phone || '').replace(/\D/g, '');
+                const key = tel || i.name.trim().toLowerCase();
+                if (!map.has(key)) map.set(key, { key, name: i.name.trim(), phone: tel, numbers: [] });
+                map.get(key).numbers.push(i.number);
+            });
+            return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+        }
+
+        function resultLine() {
+            return `🎟️ *Número sorteado:* ${resultData.number}${resultData.firstName ? ' (' + resultData.firstName + ')' : ''}\n🎲 *Como:* ${resultData.metodo}${resultData.quando ? ' em ' + resultData.quando : ''}`;
+        }
+
+        window.copyResultAnnouncement = function() {
+            if (!resultData) return;
+            const text = `🎉 *RESULTADO DA RIFA SOLIDÁRIA* 🎉\n\n${resultLine()}\n🎁 *Prêmio:* ${resultData.kit || 'Kit O Boticário à escolha'}\n\nParabéns ao ganhador e muito obrigado a todos que ajudaram! 💖\n🔎 Confira no site: ${SITE_URL}`;
+            copyTextToClipboard(text, () => showToast('Aviso copiado! Cole no grupo ou no Status.'));
+        };
+
+        function renderNotifyList() {
+            const nb = document.getElementById('notify-box');
+            if (!isAdmin || !resultData) { nb.classList.add('hidden'); return; }
+            nb.classList.remove('hidden');
+            const list = buyersList();
+            document.getElementById('notify-list').innerHTML = list.length ? list.map(b => {
+                const won = b.numbers.includes(resultData.number);
+                const done = notified.has(b.key);
+                return `<button type="button" data-key="${esc(b.key)}" class="notify-btn w-full flex items-center justify-between gap-2 bg-white border ${won ? 'border-magenta-500' : 'border-slate-200'} rounded-xl px-3 py-2 text-left">
+                    <span class="min-w-0"><span class="block text-sm font-bold text-slate-900 truncate">${won ? '🏆 ' : ''}${esc(b.name)}</span><span class="block text-xs text-slate-500">Números: ${esc(b.numbers.join(', '))}${b.phone ? '' : ' • sem telefone'}</span></span>
+                    <span class="shrink-0 text-xs font-bold ${done ? 'text-emerald-600' : 'text-white bg-emerald-600 px-2 py-1 rounded-lg'}">${done ? 'Enviado ✓' : 'Enviar'}</span>
+                </button>`;
+            }).join('') : '<p class="text-xs text-slate-500">Nenhum comprador com nome cadastrado.</p>';
+            document.querySelectorAll('.notify-btn').forEach(el => el.onclick = () => notifyBuyer(el.dataset.key));
+        }
+
+        function notifyBuyer(key) {
+            const b = buyersList().find(x => x.key === key);
+            if (!b || !resultData) return;
+            const won = b.numbers.includes(resultData.number);
+            const fn = firstNameOf(b.name);
+            const msg = won
+                ? `Olá *${fn}*! 🎉🏆 *VOCÊ GANHOU a Rifa Solidária!*\n\n${resultLine()}\n🎁 *Prêmio:* ${resultData.kit || 'Kit O Boticário à sua escolha'}\n\nMe responda aqui para combinarmos a entrega. Muito obrigado pela força! 💖\n🔎 ${SITE_URL}`
+                : `Olá *${fn}*! O sorteio da *Rifa Solidária* foi realizado. 🎉\n\n${resultLine()}\n🎟️ *Seus números:* ${b.numbers.join(', ')}\n\nDessa vez não foi o seu, mas muito obrigado por ajudar! 💖\n🔎 Confira no site: ${SITE_URL}`;
+            let tel = b.phone;
+            if (tel && tel.length <= 11) tel = '55' + tel;
+            window.open(tel ? `https://wa.me/${tel}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+            notified.add(key);
+            try { localStorage.setItem('rifa-avisados', JSON.stringify([...notified])); } catch (e) {}
+            renderNotifyList();
         }
 
         // Número aleatório seguro (crypto.getRandomValues) e sem viés.
