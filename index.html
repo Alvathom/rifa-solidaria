@@ -182,6 +182,14 @@
                 </div>
             </div>
 
+            <!-- Resultado oficial (aparece para todos depois do sorteio) -->
+            <div id="public-result" class="hidden bg-white border-4 border-magenta-500 rounded-2xl p-4 text-center shadow-lg space-y-1">
+                <span class="block text-sm font-extrabold text-magenta-600">🎉 Resultado oficial do sorteio</span>
+                <div id="pr-number" class="font-display text-6xl font-black text-slate-900 leading-none">00</div>
+                <div id="pr-name" class="text-xl font-bold text-magenta-700"></div>
+                <div id="pr-details" class="text-sm text-slate-600"></div>
+            </div>
+
             <!-- Ticket Info Card (Cream Box matching flyer) -->
             <div class="bg-cream text-slate-900 rounded-2xl p-4 shadow-lg ticket-cutout border border-amber-200">
                 <div class="flex items-center justify-between gap-3">
@@ -565,6 +573,11 @@
                 <div id="winner-number" class="font-display text-5xl font-black text-slate-900">00</div>
                 <div id="winner-name" class="text-base font-bold text-magenta-700">Nome do Ganhador</div>
                 <div id="winner-details" class="text-xs text-slate-600">Status / Kit</div>
+                <button id="btn-confirm-federal" onclick="confirmFederalResult()" class="hidden w-full mt-2 bg-slate-900 text-white font-bold text-sm py-2.5 rounded-xl">Confirmar este resultado e mostrar para todos</button>
+            </div>
+            <div id="draw-locked" class="hidden bg-amber-50 border border-amber-300 rounded-2xl p-3 text-sm text-slate-800 text-center space-y-2">
+                <p><strong>Sorteio já realizado.</strong> O resultado está salvo e aparece para todos no site. Para evitar dúvidas, o botão não sorteia de novo.</p>
+                <button id="btn-clear-result" onclick="clearResult()" class="text-xs font-bold text-red-600 underline">Apagar resultado (só use se foi um teste)</button>
             </div>
         </div>
     </div>
@@ -652,6 +665,9 @@
         let multiSelectMode = false;
         let selectedNumbers = new Set();
         let resetConfirmStep = false;
+        let resultData = null;      // resultado oficial salvo (rifa_config/resultado)
+        let pendingFederal = null;  // número conferido pela Federal, aguardando confirmação
+        let clearConfirmStep = false;
 
         // --- SEGURANÇA: escapar texto digitado antes de colocar na página ---
         function esc(s) {
@@ -707,11 +723,17 @@
                     if (!isAdmin && unsubPriv) { unsubPriv(); unsubPriv = null; privMap = {}; }
                     applyRoleUI();
                     rebuildData();
+                    renderPublicResult();
                 });
 
                 if (!auth.currentUser) {
                     await signInAnonymously(auth);
                 }
+
+                onSnapshot(doc(db, 'rifa_config', 'resultado'), (d) => {
+                    resultData = d.exists() ? d.data() : null;
+                    renderPublicResult();
+                }, (err) => console.error('Resultado não pôde ser lido (confira as regras do Firestore):', err));
 
                 onSnapshot(collection(db, PUB), (snap) => {
                     syncDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
@@ -1284,6 +1306,9 @@
         // --- SORTEIO ---
         function openDrawModal() {
             document.getElementById('winner-result').classList.add('hidden');
+            document.getElementById('btn-confirm-federal').classList.add('hidden');
+            pendingFederal = null;
+            renderPublicResult();
             document.getElementById('federal-input').value = '';
             const modal = document.getElementById('draw-modal');
             modal.classList.remove('hidden');
@@ -1302,8 +1327,86 @@
                 showToast('Digite um número válido entre 00 e 99.', 'error');
                 return;
             }
-            displayWinner(raffleData[parseInt(raw, 10)]);
+            const item = raffleData[parseInt(raw, 10)];
+            displayWinner(item);
+            pendingFederal = (isAdmin && !resultData && item.status !== 'available') ? item : null;
+            document.getElementById('btn-confirm-federal').classList.toggle('hidden', !pendingFederal);
         };
+
+        window.confirmFederalResult = async function() {
+            if (!pendingFederal) return;
+            if (await saveResult(pendingFederal, 'Loteria Federal', null)) {
+                pendingFederal = null;
+                document.getElementById('btn-confirm-federal').classList.add('hidden');
+            }
+        };
+
+        // Salva o resultado oficial: só o primeiro nome vai para a parte pública (LGPD).
+        let savingResult = false;
+        async function saveResult(item, metodo, totalPagos) {
+            if (!isAdmin) { showToast('Só o organizador pode sortear.', 'error'); return false; }
+            if (savingResult) return false;
+            if (resultData) { showToast(`Sorteio já realizado: número ${resultData.number}.`, 'error'); return false; }
+            const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+            const dados = {
+                number: item.number, firstName: firstNameOf(item.name), kit: clip(item.kit, 40),
+                status: item.status === 'paid' ? 'paid' : 'reserved', metodo, totalPagos,
+                quando, em: serverTimestamp()
+            };
+            savingResult = true;
+            try {
+                const batch = writeBatch(db);
+                batch.set(doc(db, 'rifa_config', 'resultado'), dados);
+                await batch.commit();
+                resultData = dados;
+                renderPublicResult();
+                showToast('Resultado salvo e publicado no site.');
+                return true;
+            } catch (e) {
+                console.error('Erro ao salvar resultado:', e);
+                showToast('Não consegui salvar o resultado. Tire print da tela como prova e avise o suporte.', 'error');
+                return false;
+            } finally {
+                savingResult = false;
+            }
+        }
+
+        window.clearResult = async function() {
+            if (!isAdmin || !resultData) return;
+            const btn = document.getElementById('btn-clear-result');
+            if (!clearConfirmStep) { clearConfirmStep = true; btn.textContent = 'Toque de novo para confirmar: apagar o resultado'; return; }
+            clearConfirmStep = false;
+            try {
+                const batch = writeBatch(db);
+                batch.delete(doc(db, 'rifa_config', 'resultado'));
+                await batch.commit();
+                resultData = null;
+                renderPublicResult();
+                document.getElementById('winner-result').classList.add('hidden');
+                showToast('Resultado apagado. O sorteio está liberado de novo.');
+            } catch (e) {
+                console.error(e);
+                showToast('Não consegui apagar o resultado.', 'error');
+            }
+        };
+
+        function renderPublicResult() {
+            const box = document.getElementById('public-result');
+            const locked = document.getElementById('draw-locked');
+            const btn = document.getElementById('btn-clear-result');
+            if (btn) btn.textContent = 'Apagar resultado (só use se foi um teste)';
+            clearConfirmStep = false;
+            if (!resultData) { box.classList.add('hidden'); locked.classList.add('hidden'); return; }
+            document.getElementById('pr-number').textContent = resultData.number;
+            document.getElementById('pr-name').textContent = resultData.firstName ? `Parabéns, ${resultData.firstName}!` : '';
+            const partes = [resultData.status === 'paid' ? 'Número pago' : 'Número reservado'];
+            if (resultData.kit) partes.push(resultData.kit);
+            partes.push(`${resultData.metodo}${resultData.totalPagos ? ' entre ' + resultData.totalPagos + ' números pagos' : ''}`);
+            if (resultData.quando) partes.push(resultData.quando);
+            document.getElementById('pr-details').textContent = partes.join(' • ');
+            box.classList.remove('hidden');
+            locked.classList.toggle('hidden', !isAdmin);
+        }
 
         // Número aleatório seguro (crypto.getRandomValues) e sem viés.
         function secureRandomInt(max) {
@@ -1320,11 +1423,13 @@
                 showToast('Ainda não há nenhum número marcado como Pago!', 'error');
                 return;
             }
+            if (resultData || savingResult) { if (resultData) showToast(`Sorteio já realizado: número ${resultData.number}.`, 'error'); return; }
             const winner = paidItems[secureRandomInt(paidItems.length)];
             displayWinner(winner);
             const stamp = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
             const det = document.getElementById('winner-details');
             det.textContent = `${det.textContent} • Sorteado em ${stamp} entre ${paidItems.length} números pagos`;
+            saveResult(winner, 'Sorteio eletrônico', paidItems.length);
         };
 
         function displayWinner(item) {
